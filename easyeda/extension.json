@@ -1,0 +1,19 @@
+{
+  "name": "pcb-workshop",
+  "uuid": "8c2fa29355c84774855670ca32a7de05",
+  "displayName": "PCB Workshop",
+  "description": "Производственный комплект, BoardView и BOM для интерактивного монтажа",
+  "version": "1.4.0",
+  "publisher": "PCB Workshop",
+  "engines": {"eda":"^4.1.117"},
+  "categories": "Other",
+  "activationEvents": {},
+  "dependentExtensions": {},
+  "entry": "./dist/index",
+  "headerMenus": {
+    "pcb": [{
+      "id": "pcbWorkshopExport", "title": "PCB Workshop",
+      "menuItems": [{"id":"exportLut","title":"Экспорт / обновление платы…","registerFn":"exportLut"}]
+    }]
+  }
+}

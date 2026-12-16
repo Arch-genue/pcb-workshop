@@ -1,0 +1,17 @@
+{
+  "name": "pcb-workshop-exporter",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test"
+  },
+  "version": "1.4.0",
+  "license": "MIT",
+  "devDependencies": {
+    "@jlceda/pro-api-types": "^0.4.33",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "pdf-lib": "^1.17.1"
+  }
+}

@@ -1,0 +1,15 @@
+node_modules/
+__pycache__/
+*.py[cod]
+.env*
+*.pcbwork*
+*.eprj*
+*.step
+*.stp
+*.nc
+*.gcode
+*.zip
+!tests/Practice-*.zip
+.DS_Store
+.idea/
+.vscode/

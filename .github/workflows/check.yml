@@ -1,0 +1,33 @@
+name: Проверка сборки
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Проверить и собрать расширение
+        working-directory: easyeda
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Проверить приложение и собрать zipapp
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pyqt5 libqt5svg5
+          /usr/bin/python3 make_sample.py
+          /usr/bin/python3 -m unittest discover -v
+          /usr/bin/python3 package_app.py
+      - name: Проверить целостность пакетов
+        run: |
+          python3 -m zipfile -t PCB-Workshop.pyz
+          unzip -t easyeda/pcb-workshop.eext
