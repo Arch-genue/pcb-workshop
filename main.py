@@ -1138,7 +1138,12 @@ def application(stylesheet=ROOT/'style.qss'):
 
 def run():
     app=application()
-    win=Window(sys.argv[1] if len(sys.argv)>1 else None)
+    if sys.argv[1:2]==['--machine']:
+        from machine import machine_window
+        win=machine_window(sys.argv[2:])
+        if win is None:return 0
+    else:
+        win=Window(sys.argv[1] if len(sys.argv)>1 else None)
     win.showMaximized()
     return app.exec_()
 

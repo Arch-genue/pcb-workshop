@@ -52,6 +52,8 @@ class Toolbar(QFrame):
         self.divider()
         self.tool('Панель','grid-3x2-gap',w.panel_dialog)
         self.tool('Печать и CAM','printer',lambda:w.fabrication())
+        from machine_link import launch
+        self.tool('Станок','sliders',lambda:launch(w))
         self.tool('Свёрла','tools',w.tools_dialog)
         self.tool('DXF','download',w.dxf_dialog)
         self.divider()

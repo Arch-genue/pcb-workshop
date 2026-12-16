@@ -187,6 +187,8 @@ class Fabrication(QDialog):
         bottom.addWidget(button('Запомнить настройки',self.remember,'light'))
         self.code=button('Проверить код…',self.show_code)
         bottom.addWidget(self.code)
+        self.machine=button('Открыть в «Станке»',self.open_station)
+        bottom.addWidget(self.machine)
         self.savebtn=button('Сохранить…',self.save,'primary')
         bottom.addWidget(self.savebtn)
         self.timer=QTimer(self)
@@ -324,12 +326,14 @@ class Fabrication(QDialog):
     def schedule(self):
         self.savebtn.setEnabled(False)
         self.code.setEnabled(False)
+        self.machine.setEnabled(False)
         self.timer.start(160)
 
     def switch(self,i):
         self.stack.setCurrentIndex(i)
         self.canvas.reset()
         self.xy.setText('Колесо — масштаб   •   Перетаскивание — сдвиг')
+        self.machine.setVisible(i in (1,2,3,5))
         self.code.setVisible(i in (1,2,3,5))
         self.savebtn.setText('К шаблону печати →' if i==4 else 'Сохранить PDF…' if not i else 'Сохранить УП…')
         self.refresh()
@@ -397,6 +401,7 @@ class Fabrication(QDialog):
         self.canvas.paint=None
         self.canvas.image=None
         self.canvas.update()
+        self.machine.setEnabled(False)
         self.data=None
         self.info.clear()
         try:
@@ -406,6 +411,7 @@ class Fabrication(QDialog):
             return
         self.savebtn.setEnabled(True)
         self.code.setEnabled(bool(self.data))
+        self.machine.setEnabled(bool(self.data))
 
     def prepare(self,i,v):
         c=self.canvas
@@ -560,6 +566,20 @@ class Fabrication(QDialog):
         d.resize(580,620)
         d.exec_()
 
+    def open_station(self):
+        from machine_link import launch
+        i=self.mode.currentIndex()
+        if self.data and self.confirm_numbers(i):
+            launch(self,self.data,self.filename,i in (1,5))
+
+    def confirm_numbers(self,i):
+        if hasattr(self.p,'tiles') and not self.p.run and (i==5 or (not i and self.val['kind']==2)):
+            if any('{id' in m[3] for m in self.parent().source.job['marks']):
+                if QMessageBox.question(self,'Предварительные номера',
+                        'Номера панели ещё не зарезервированы. Для выпуска откройте первый экземпляр партии. Использовать предварительный вариант?',
+                        QMessageBox.Yes|QMessageBox.Cancel,QMessageBox.Cancel)!=QMessageBox.Yes:return False
+        return True
+
     def save(self):
         i=self.mode.currentIndex()
         if i==4:
@@ -568,11 +588,7 @@ class Fabrication(QDialog):
             self.fields[0]['side'].setCurrentIndex(side+1)
             self.mode.setCurrentIndex(0)
             return
-        if hasattr(self.p,'tiles') and not self.p.run and (i==5 or (not i and self.val['kind']==2)):
-            if any('{id' in m[3] for m in self.parent().source.job['marks']):
-                if QMessageBox.question(self,'Предварительные номера',
-                        'Номера панели ещё не зарезервированы. Для выпуска откройте первый экземпляр партии. Сохранить предварительный вариант?',
-                        QMessageBox.Yes|QMessageBox.Cancel,QMessageBox.Cancel)!=QMessageBox.Yes:return
+        if not self.confirm_numbers(i):return
         if i:
             mode='Лазер M4, $32=1' if i in (1,5) else 'Шпиндель M3, $32=0'
             if QMessageBox.question(self,'Проверка GRBL',mode+'. Настройки контроллера не меняются. Проверьте режим, установку и ноль G54 перед запуском. Сохранить УП?',

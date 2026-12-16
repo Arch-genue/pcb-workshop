@@ -318,7 +318,12 @@ class Export(QDialog):
         self.preview.setObjectName('code')
         v.addWidget(self.preview)
         self.savebtn=button('Сохранить…',self.save,'primary')
-        v.addWidget(self.savebtn)
+        from machine_link import launch
+        self.machine=button('Открыть в «Станке»',lambda:launch(self,self.data,self.filename))
+        actions=QHBoxLayout()
+        actions.addWidget(self.machine)
+        actions.addWidget(self.savebtn)
+        v.addLayout(actions)
         self.mode.currentIndexChanged.connect(self.rebuild)
         self.scope.currentIndexChanged.connect(self.rebuild)
         self.tool.currentIndexChanged.connect(self.prefill)
@@ -359,6 +364,8 @@ class Export(QDialog):
             field.setPlaceholderText(axis+' G54')
             field.setToolTip(f'Координата {axis} центра №{i+1} в G54, мм')
         self.savebtn.setEnabled(False)
+        self.machine.setVisible(self.mode.currentIndex()==3)
+        self.machine.setEnabled(False)
         self.preview.clear()
         d=self.tool.currentData()
         groups={d:self.groups[d]} if d else self.groups
@@ -395,6 +402,7 @@ class Export(QDialog):
                 self.filename=self.p.output_name+('-G85' if self.mode.currentIndex() else '-chain')+(f'-D{d:g}' if d else '')+'.drl'
             self.preview.setPlainText(self.data.decode('ascii'))
             self.savebtn.setEnabled(True)
+            self.machine.setEnabled(self.mode.currentIndex()==3)
         except (ValueError,OverflowError) as e:
             self.summary.setText('Проверьте параметры')
             self.preview.setPlainText(str(e))
