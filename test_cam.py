@@ -155,6 +155,25 @@ class Production(unittest.TestCase):
         d.refresh()
         self.assertFalse(d.savebtn.isEnabled())
 
+    def test_sheet_fill(self):
+        d=self.d
+        f=d.fields[0]
+        f['fill'].setCurrentIndex(1)
+        d.refresh()
+        self.assertEqual(d.paper,(210,297))
+        self.assertIn('-x5.pdf',d.filename)
+        self.assertTrue(pdf(d.paper,d.canvas.paint).startswith(b'%PDF'))
+        f['side'].setCurrentIndex(1)
+        d.refresh()
+        self.assertIn('-x10.pdf',d.filename)
+        f['fill'].setCurrentIndex(2)
+        d.refresh()
+        self.assertEqual(d.paper,(297,210))
+        self.assertIn('-x8.pdf',d.filename)
+        f['dx'].setValue(300)
+        d.refresh()
+        self.assertFalse(d.savebtn.isEnabled())
+
     def test_registration(self):
         d=self.d
         d.mode.setCurrentIndex(2)

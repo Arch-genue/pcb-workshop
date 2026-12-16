@@ -13,25 +13,42 @@ SIDES=['Верх • TOP','Низ • BOTTOM']
 MODES=['Фотошаблоны и печать','Лазер • маска','Реперные отверстия','Фрезеровка','Шелкография и цвет','Лазер • шелкография']
 
 
-def sheet(p,layers,kind,sides,paper,vertical,gap,dx,dy,mirror,trim):
+def sheet_grid(stock,sides,paper,vertical,gap,dx,dy,fill,margin):
+    w,h=stock
+    width=w+(w+gap)*(len(sides)>1 and not vertical)
+    height=h+(h+gap)*(len(sides)>1 and vertical)
+    border=margin if fill else .1
+    def count(size,span,offset):
+        space=size-2*(border+abs(offset))
+        n=max(0,math.floor((space+gap+1e-8)/(span+gap)))
+        return n if fill else min(1,n)
+    cols=count(paper[0],width,dx)
+    rows=count(paper[1],height,dy)
+    return cols,rows,width,height
+
+
+def sheet(p,layers,kind,sides,paper,vertical,gap,dx,dy,mirror,trim,grid):
     cam.require_stock(p)
     w,h=p.stock
-    across=len(sides)>1 and not vertical
-    down=len(sides)>1 and vertical
-    width,height=w+(w+gap)*across,h+(h+gap)*down
-    x=(paper[0]-width)/2+dx
-    y=(paper[1]-height)/2+dy
-    if min(x,y,paper[0]-x-width,paper[1]-y-height)<.1:
-        raise ValueError(f'На листе не помещается поле {width:g} × {height:g} мм')
+    cols,rows,width,height=grid
+    if not cols*rows:
+        raise ValueError(f'На листе не помещается поле {width:g} × {height:g} мм. Проверьте поля и смещение.')
+    if cols*rows>1000:
+        raise ValueError('Более 1000 комплектов на листе. Увеличьте промежуток.')
+    x=(paper[0]-cols*width-(cols-1)*gap)/2+dx
+    y=(paper[1]-rows*height-(rows-1)*gap)/2+dy
     plans=[]
+    center=cam.stock(p).center()
     for i,side in enumerate(sides):
         items=cam.artwork(p,layers,side,kind)
         if not items:raise ValueError('Пустой слой '+side)
-        flip=side in mirror
-        center=cam.stock(p).center()
-        tr=QTransform().translate(x+w/2+i*across*(w+gap),y+h/2+i*down*(h+gap))
-        tr.scale(-1 if flip else 1,-1).translate(-center.x(),-center.y())
-        plans.append((tr,items))
+        for r in range(rows):
+            for col in range(cols):
+                left=x+col*(width+gap)+(0 if vertical else i*(w+gap))
+                top=y+r*(height+gap)+(i*(h+gap) if vertical else 0)
+                tr=QTransform().translate(left+w/2,top+h/2)
+                tr.scale(-1 if side in mirror else 1,-1).translate(-center.x(),-center.y())
+                plans.append((tr,items))
     edge=cam.outline(layers)
     def paint(q):
         q.fillRect(QRectF(0,0,*paper),Qt.white)
@@ -260,6 +277,8 @@ class Fabrication(QDialog):
             f('kind','Шаблон',['Медь • ЛУТ','Маска • окна','Шелкография'])
             f('side','Стороны',['Обе стороны']+SIDES)
             f('paper','Бумага',['A4','A3'])
+            f('fill','Копии',['Один комплект','Заполнить лист • авто','Заполнить лист • вручную'])
+            f('margin','Поля листа, мм',5,.1,100)
             f('portrait','Ориентация',['Альбомная','Книжная'])
             f('vertical','Раскладка',['Рядом','Друг под другом'])
             f('mirror','Зеркально',['Только верх','Только низ','Обе стороны','Не отражать'])
@@ -423,13 +442,28 @@ class Fabrication(QDialog):
             kind='LSO'[v['kind']]
             sides=['TB','T','B'][v['side']]
             self.paper=(420,297) if v['paper'] else (297,210)
+            fill=v['fill']
+            self.fields[0]['portrait'].setEnabled(fill!=1)
+            self.fields[0]['margin'].setEnabled(bool(fill))
+            self.fields[0]['vertical'].setEnabled(len(sides)>1)
             if v['portrait']:self.paper=self.paper[::-1]
+            def layout(paper):
+                return sheet_grid(p.stock,sides,paper,v['vertical'],v['gap'],v['dx'],v['dy'],fill,v['margin'])
+            grid=layout(self.paper)
+            if fill==1:
+                other=layout(self.paper[::-1])
+                if other[0]*other[1]>grid[0]*grid[1]:
+                    self.paper=self.paper[::-1]
+                    grid=other
+            cols,rows=grid[:2]
+            count=cols*rows
             c.bounds=QRectF(0,0,*self.paper)
             c.my=1
             c.paint=sheet(p,layers,kind,sides,self.paper,v['vertical'],v['gap'],v['dx'],v['dy'],
-                          ['T','B','TB',''][v['mirror']],v['trim'])
-            self.filename+=['ЛУТ','Маска','Шелкография'][v['kind']]+'-'+sides+'.pdf'
-            self.info.setText('PDF   •   %d × %d мм   /   Поле заготовки %g × %g мм   /   1 : 1'%(*self.paper,*p.stock))
+                          ['T','B','TB',''][v['mirror']],v['trim'],grid)
+            self.filename+=['ЛУТ','Маска','Шелкография'][v['kind']]+'-'+sides+(f'-x{count}' if fill else '')+'.pdf'
+            self.info.setText(f'PDF   •   {self.paper[0]} × {self.paper[1]} мм   /   1 : 1   /   {cols} × {rows}   /   '
+                              f'Комплектов: {count}   •   Шаблонов: {count*len(sides)}')
             return
         c.bounds=cam.stock(p)
         l,b,r,t=p.bounds
