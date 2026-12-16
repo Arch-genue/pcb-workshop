@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from test_cam import SAMPLE,application,Window,Project,QApplication,Export,Fabrication,pdf
 from PyQt5.QtCore import QPointF
@@ -103,12 +104,30 @@ class PanelTest(unittest.TestCase):
             path=Path(tmp)/'panel.pcbwork'
             self.p.save(path)
             self.assertEqual(storage.start(self.p,4),1)
-            q,layers=build_panel(Project(path,run=1),self.layers,GRID)
-            marks=layers['GTO'][len(layers['GTO'])//4-1::len(layers['GTO'])//4]
-            self.assertEqual(len(marks),4)
-            for index,mark in enumerate(marks):
-                expected=cam.mark_path(dict(self.p.job,serial=index+1),self.p.job['marks'][0])
-                self.assertEqual(mark[0],q.transforms[index].map(expected))
+            # Check the labels and their placement without rendering each glyph twice.
+            labels=[]
+            render=cam.mark_path
+            def record(job,mark):
+                path=render(job,mark)
+                labels.append((cam.marking(job,mark[3]),path))
+                return path
+
+            with patch.object(cam,'mark_path',side_effect=record):
+                q,layers=build_panel(Project(path,run=1),self.layers,GRID)
+            self.assertEqual([text for text,_ in labels],
+                             ['PCB-0001','PCB-0002','PCB-0003','PCB-0004'])
+            stride=len(self.layers['GTO'])+1
+            self.assertEqual(len(layers['GTO']),4*stride)
+            for index,(_,outline) in enumerate(labels):
+                actual=layers['GTO'][(index+1)*stride-1][0]
+                expected=q.transforms[index].map(outline)
+                self.assertFalse(actual.isEmpty())
+                self.assertEqual(actual.elementCount(),expected.elementCount())
+                for i in range(expected.elementCount()):
+                    a,b=actual.elementAt(i),expected.elementAt(i)
+                    self.assertEqual(a.type,b.type)
+                    self.assertAlmostEqual(a.x,b.x,places=6)
+                    self.assertAlmostEqual(a.y,b.y,places=6)
             with self.assertRaises(ValueError):build_panel(Project(path,run=2),self.layers,GRID)
             self.assertEqual(Project(path).next_number,5)
 

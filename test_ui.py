@@ -45,7 +45,9 @@ class WorkshopUI(unittest.TestCase):
             self.app.processEvents()
             self.assertEqual(w.width(),1280)
             self.assertTrue(all(not b.icon().isNull() for b in w.toolbar.buttons))
-            self.assertEqual(w.toolbar.buttons[0].toolButtonStyle(),Qt.ToolButtonTextUnderIcon)
+            # At 1280 px the caption width depends on the system fonts and DPI.
+            style=Qt.ToolButtonIconOnly if w.toolbar.width()<w.toolbar.required else Qt.ToolButtonTextUnderIcon
+            self.assertTrue(all(b.toolButtonStyle()==style for b in w.toolbar.buttons))
         w.board.setFocus()
         for hidden in [True,False]:
             QTest.keyClick(w.board,Qt.Key_Tab)
@@ -56,6 +58,19 @@ class WorkshopUI(unittest.TestCase):
             self.app.processEvents()
             self.assertEqual(w.isFullScreen(),full)
             self.assertEqual(w.toolbar.full.isChecked(),full)
+
+    def test_toolbar_breakpoint(self):
+        w=self.w
+        toolbar=w.toolbar
+        self.assertFalse(toolbar.compact)
+        margin=w.width()-toolbar.width()
+        for delta,style in [(0,Qt.ToolButtonTextUnderIcon),(-1,Qt.ToolButtonIconOnly),
+                            (1,Qt.ToolButtonTextUnderIcon)]:
+            width=toolbar.required+delta
+            w.resize(width+margin,w.height())
+            self.app.processEvents()
+            self.assertEqual(toolbar.width(),width)
+            self.assertTrue(all(b.toolButtonStyle()==style for b in toolbar.buttons))
 
     def test_persistence(self):
         w=self.w
