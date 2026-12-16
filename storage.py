@@ -80,6 +80,7 @@ def insert_revision(db,p,comment):
 
 
 def store_state(db,p):
+    db.execute('UPDATE workshop SET name=?',(p.name,))
     if p.run:
         db.execute('UPDATE runs SET state=?,updated=? WHERE id=?',(dump(p.state()),now(),p.run))
     else:

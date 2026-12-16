@@ -79,7 +79,9 @@ class Production(unittest.TestCase):
             if mode:w.inspector.click(b.matrix().map(QPointF(*self.p.holes[0].center)).toPoint())
             image=QImage.fromData(snapshot_bytes(b,'PNG'))
             self.assertEqual(image,b.grab().toImage().convertToFormat(image.format()))
-            self.assertTrue(snapshot_bytes(b,'PDF').startswith(b'%PDF'))
+            document=snapshot_bytes(b,'PDF')
+            self.assertTrue(document.startswith(b'%PDF'))
+            self.assertNotIn(b'/Subtype /Image',document)
         self.assertFalse(w.dirty)
 
     def test_view_colors(self):
@@ -125,7 +127,9 @@ class Production(unittest.TestCase):
             if mode:w.inspector.click(b.matrix().map(QPointF(*self.p.holes[0].center)).toPoint())
             image=QImage.fromData(snapshot_bytes(b,'PNG'))
             self.assertEqual(image,b.grab().toImage().convertToFormat(image.format()))
-            self.assertTrue(snapshot_bytes(b,'PDF').startswith(b'%PDF'))
+            document=snapshot_bytes(b,'PDF')
+            self.assertTrue(document.startswith(b'%PDF'))
+            self.assertNotIn(b'/Subtype /Image',document)
         self.assertFalse(w.dirty)
 
     def test_hotkeys(self):

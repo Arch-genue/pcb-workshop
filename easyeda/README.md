@@ -1,5 +1,7 @@
 # PCB Workshop · EasyEDA Pro
 
+Автор — [Arch-genue](https://github.com/Arch-genue) · [vkarcaev@gmail.com](mailto:vkarcaev@gmail.com)
+
 В EasyEDA Pro 4.1.126 откройте менеджер расширений, импортируйте локальный
 `pcb-workshop.eext` и включите расширение. Откройте плату, проверьте актуальность
 заливок, выберите **PCB Workshop → Экспорт / обновление платы…** и сохраните ZIP.

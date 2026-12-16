@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime
 from PyQt5.QtCore import Qt, QPointF, QRectF, QSettings
 from PyQt5.QtGui import QPainter,QPainterPath,QPen,QColor,QLinearGradient
-from PyQt5.QtWidgets import (QFrame,QWidget,QVBoxLayout,QHBoxLayout,QDialog,QDoubleSpinBox,
+from PyQt5.QtWidgets import (QFrame,QWidget,QVBoxLayout,QHBoxLayout,QDialog,QLineEdit,QDoubleSpinBox,
     QHeaderView,QTableWidget,QTableWidgetItem,QAbstractItemView,QScrollArea)
 from dialogs import label,button,warn
 
@@ -230,11 +230,17 @@ class Home(QWidget):
 
 
 class Stock(QDialog):
-    def __init__(self,parent,current):
+    def __init__(self,parent,current,name=None):
         super().__init__(parent)
-        self.setWindowTitle('Текстолит')
+        self.setWindowTitle('Настройки проекта' if name is not None else 'Текстолит')
         v=QVBoxLayout(self)
         v.setSpacing(16)
+        if name is not None:
+            v.addWidget(label('Название проекта *','title'))
+            self.name=QLineEdit(name)
+            self.name.setPlaceholderText('Введите название проекта')
+            self.name.selectAll()
+            v.addWidget(self.name)
         v.addWidget(label('Размер заготовки, мм','title'))
         row=QHBoxLayout()
         self.fields=[]
@@ -247,7 +253,14 @@ class Stock(QDialog):
             row.addWidget(box)
         v.addLayout(row)
         v.addWidget(label('Толщина 1,6 мм   ·   Плата по центру заготовки','muted'))
-        v.addWidget(button('Применить и запомнить',self.accept,'primary'))
+        apply=button('Применить' if name is not None else 'Применить и запомнить',self.accept,'primary')
+        v.addWidget(apply)
+        if name is not None:
+            def validate(text):
+                value=text.strip()
+                apply.setEnabled(bool(value) and value not in ('.','..') and not any(c in value for c in '/\\'))
+            self.name.textChanged.connect(validate)
+            validate(name)
 
 
 class Tools(QDialog):

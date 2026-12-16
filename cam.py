@@ -29,7 +29,7 @@ def stock(p):
 def require_stock(p):
     l,b,r,t=p.bounds
     if r-l>p.stock[0]+1e-6 or t-b>p.stock[1]+1e-6:
-        raise ValueError('Увеличьте заготовку до размеров платы в окне «Заготовка».')
+        raise ValueError('Увеличьте заготовку до размеров платы в окне «Настройки проекта».')
 
 
 def outline(layers):

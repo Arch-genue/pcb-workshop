@@ -112,7 +112,7 @@ class TestInspector(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'holes.drl'
             path.write_bytes(self.w.project.files['04-Original-G85.drl'])
-            self.w.modes['inspect'].click()
+            self.w.modes['inspect'].trigger()
             self.w.load(path)
             self.assertFalse(self.w.modes['inspect'].isEnabled())
             self.assertIsNone(self.view.model)
@@ -131,7 +131,7 @@ class TestInspector(unittest.TestCase):
         artwork=[disk(pin.x,pin.y)]+[disk(100+i%100,100+i//100) for i in range(6001)]
         m.trace({'GTL':artwork},[])
         self.assertEqual(m.net_at('T',(pin.x,pin.y)),pin.net)
-        self.w.modes['inspect'].click()
+        self.w.modes['inspect'].trigger()
         self.board.grab()
         key=self.board.frame.cacheKey()
         self.board.pan+=QPointF(30,40)

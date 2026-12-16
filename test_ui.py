@@ -38,6 +38,139 @@ class WorkshopUI(unittest.TestCase):
         self.addCleanup(close)
         return w
 
+    def test_mode_menu_and_exports(self):
+        w=self.w
+        t=w.toolbar
+        for key,title in [('inspect','BoardView'),('assembly','Монтаж'),('','Вид')]:
+            t.views[key].trigger()
+            self.assertEqual(w.board.mode,key)
+            self.assertEqual(t.view.text(),title)
+            self.assertTrue(t.views[key].isChecked())
+        QTest.keyClick(w.board,Qt.Key_B)
+        self.assertEqual(t.view.text(),'BoardView')
+        QTest.keyClick(w.board,Qt.Key_Escape)
+        self.assertEqual(t.view.text(),'Вид')
+        with patch.object(w,'save_view') as save:
+            for a,fmt in zip(t.export.menu().actions(),('PNG','PDF')):
+                a.trigger()
+                save.assert_called_with(fmt)
+
+    def test_project_settings(self):
+        from workspace import Stock
+        from project import Project
+        from PyQt5.QtWidgets import QPushButton
+        w=self.w
+        original=w.project.name,w.project.stock
+        default=w.prefs.stock
+        path=self.folder/'board.pcbwork'
+        self.assertTrue(w.write(path))
+        def configure(d):
+            apply=d.findChild(QPushButton)
+            d.name.setText('   ')
+            self.assertFalse(apply.isEnabled())
+            d.name.setText('  Плата 2  ')
+            self.assertTrue(apply.isEnabled())
+            d.fields[0].setValue(120)
+            d.fields[1].setValue(60)
+            return True
+        with patch.object(Stock,'exec_',configure):w.stock_dialog()
+        self.assertTrue(w.dirty)
+        self.assertEqual(default,w.prefs.stock)
+        w.history(False)
+        self.assertEqual((w.project.name,w.project.stock),original)
+        self.assertFalse(w.dirty)
+        w.history(True)
+        self.assertTrue(w.write(path))
+        p=Project(path)
+        self.assertEqual((p.name,p.job['project'],p.stock),('Плата 2','Плата 2',(120,60)))
+
+    def test_pcb_preview(self):
+        from orbit import OrbitView
+        from machine_view import Plan
+        w=self.w
+        b=w.board
+        w.set_mode('inspect')
+        b.zoomBy(1.7)
+        w.select({0})
+        state=(b.mode,b.layer,b.zoom,QPointF(b.pan),b.selected.copy())
+        w.show3d.click()
+        self.app.processEvents()
+        v=w.preview3d.view
+        self.assertTrue(v.isVisible())
+        self.assertIsInstance(v,OrbitView)
+        self.assertTrue(issubclass(Plan,OrbitView))
+        self.assertFalse(v.approximate)
+        self.assertEqual((v.bounds.width(),v.bounds.height()),(70,46))
+        self.assertNotEqual(v.faces['T'],v.faces['B'])
+        for hole in b.project.holes:
+            self.assertTrue(v.cuts.contains(QPointF(*hole.center)))
+        for face in v.faces.values():
+            self.assertEqual(face.pixelColor(int(face.width()*2.8/70),int(face.height()*2.8/46)).alpha(),0)
+        for key in ('bottom','front','back','edge'):
+            v.preset(key)
+            self.assertFalse(v.grab().isNull())
+        self.assertGreater(v.extent.height(),1.6)
+        w.preview3d.components.click()
+        v.fit()
+        self.assertAlmostEqual(v.extent.height(),1.6)
+        start=v.pitch
+        QTest.mousePress(v,Qt.LeftButton,pos=QPoint(100,100))
+        event=QMouseEvent(QEvent.MouseMove,QPointF(120,130),Qt.NoButton,Qt.LeftButton,Qt.NoModifier)
+        QApplication.sendEvent(v,event)
+        QTest.mouseRelease(v,Qt.LeftButton,pos=QPoint(120,130))
+        self.assertGreater(v.pitch,start)
+        QTest.keyClick(v,Qt.Key_Escape)
+        self.assertTrue(b.isVisible())
+        self.assertEqual((b.mode,b.layer,b.zoom,b.pan,b.selected),state)
+        self.assertFalse(w.dirty)
+
+    def test_preview_surfaces_and_parts(self):
+        from project import Project
+        w=self.w
+        w.project.bom_rows={'R1':{'DNP':'yes'}}
+        w.show3d.click()
+        ui=w.preview3d
+        v=ui.view
+        self.assertTrue(ui.components.isChecked())
+        refs={side:{m.ref for m in models} for side,models in v.models.items()}
+        self.assertIn('U2',refs['T'])
+        self.assertNotIn('R1',refs['T'])
+        self.assertIn('C25',refs['B'])
+        self.assertFalse(refs['T'] & refs['B'])
+        placed=v.grab().toImage()
+        ui.components.click()
+        self.assertNotEqual(placed,v.grab().toImage())
+        self.assertFalse(w.dirty)
+        v.zoom=1.6
+        v.yaw=.35
+        before=v.faces['T']
+        ui.colors['mask'].setCurrentIndex(1)
+        self.assertNotEqual(before,v.faces['T'])
+        ui.colors['silk'].setCurrentIndex(2)
+        self.assertTrue(w.dirty)
+        self.assertEqual((v.zoom,v.yaw),(1.6,.35))
+        path=self.folder/'populated.pcbwork'
+        self.assertTrue(w.write(path))
+        job=Project(path).job
+        self.assertEqual((job['mask'],job['silk']),('#174b91','#ffe36a'))
+        w.close_3d()
+        w.history(False)
+        self.assertEqual(w.project.job['silk'],'#f4f6e8')
+        w.open_3d()
+        self.assertFalse(ui.components.isChecked())
+
+    def test_preview_drill_only(self):
+        w=self.w
+        path=self.folder/'board.drl'
+        path.write_bytes(w.project.files['04-Original-G85.drl'])
+        w.load(path)
+        w.show3d.click()
+        self.assertFalse(w.preview3d.components.isEnabled())
+        self.assertTrue(w.preview3d.view.approximate)
+        self.assertIn('Примерный контур',w.preview3d.size.text())
+        w.close_3d()
+        self.assertFalse(w.preview3d.view.faces)
+
     def test_workspace(self):
         w=self.w
         for key in ('inspect','assembly','measure',''):

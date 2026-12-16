@@ -82,3 +82,12 @@ QMenu::icon {padding-left:6px;}
 QCheckBox::indicator:unchecked {width:13px;height:13px;background:#111b24;border:1px solid #536576;border-radius:3px;}
 QCheckBox::indicator:unchecked:hover {border-color:#72e6c8;}
 QCheckBox::indicator:checked {width:15px;height:15px;}
+
+QFrame#cad QToolButton#workspace {
+    background:#203f40;color:#92f2da;border:1px solid #39746b;
+    padding:3px 9px;font-size:14px;font-weight:600;text-align:left;}
+QFrame#cad QToolButton#workspace:hover {background:#285450;border-color:#59b49f;}
+QFrame#header QToolButton {background:transparent;border:1px solid transparent;border-radius:6px;padding:6px;}
+QFrame#header QToolButton:hover {background:#2b3a49;}
+QFrame#header QToolButton:checked {background:#203f40;border-color:#32625c;}
+QFrame#cad QToolButton#workspace::menu-indicator {subcontrol-position:center right;right:5px;}

@@ -92,12 +92,8 @@ class Assembly:
         self.group=set()
 
     def side(self,ref):
-        p=self.w.project
-        layer=p.raw_parts.get(ref,{}).get('layer')
-        if layer in (1,2):return 'T' if layer==1 else 'B'
-        side=str(p.placement.get(ref,{}).get('LAYER','')).upper()
-        if side in ('T','B'):return side
-        return next((s for s in 'TB' if ref in self.w.inspector.boxes[s]),'')
+        return self.w.project.component_side(ref) or next(
+            (s for s in 'TB' if ref in self.w.inspector.boxes[s]),'')
 
     def refresh(self):
         p=self.w.project

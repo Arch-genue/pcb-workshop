@@ -59,24 +59,22 @@ def snapshot_bytes(board,fmt):
     from PyQt5.QtGui import QPainter,QPdfWriter,QPageSize
     # Finish any zoom gesture so the capture uses the final, sharp frame.
     board.wheel_timer.stop()
-    image=board.grab().toImage()
-    if image.isNull():raise ValueError('Не удалось получить снимок платы')
-    image.setDevicePixelRatio(1)
     buf=QBuffer()
     buf.open(QIODevice.WriteOnly)
     if fmt=='PNG':
+        image=board.grab().toImage()
+        if image.isNull():raise ValueError('Не удалось получить снимок платы')
+        image.setDevicePixelRatio(1)
         if not image.save(buf,'PNG'):raise ValueError('Не удалось записать PNG')
     elif fmt=='PDF':
         writer=QPdfWriter(buf)
-        writer.setResolution(72)
-        writer.setPageSize(QPageSize(QSizeF(image.size()),QPageSize.Point,'PCB Workshop',QPageSize.ExactMatch))
+        writer.setResolution(board.logicalDpiX())
+        writer.setPageSize(QPageSize(QSizeF(board.size())*(72/writer.resolution()),QPageSize.Point,'PCB Workshop',QPageSize.ExactMatch))
         writer.setPageMargins(QMarginsF())
         painter=QPainter(writer)
         if not painter.isActive():raise ValueError('Не удалось создать PDF')
-        if hasattr(QPainter,'LosslessImageRendering'):
-            painter.setRenderHint(QPainter.LosslessImageRendering)
-        painter.drawImage(0,0,image)
-        painter.end()
+        try:board.paint_vector(painter)
+        finally:painter.end()
         del writer
     else:raise ValueError('Неизвестный формат снимка')
     return bytes(buf.data())

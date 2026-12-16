@@ -5,7 +5,7 @@ from PyQt5.QtCore import Qt, QPointF, QRectF, pyqtSignal, QTimer
 from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QTransform, QPixmap
 from PyQt5.QtWidgets import QWidget
 from project import route
-from cam import mark_path
+from cam import mark_path,stroke
 
 COLORS=['#54ddca','#ffba62','#99b5ff','#fa83a9','#c7a2ff','#aff07b','#ffe387','#8bdbff']
 def palette(holes):
@@ -341,10 +341,9 @@ class Board(QWidget):
         p=QPainter(self)
         if not self.project:return
         inspector=self.inspector
-        inspect=self.mode=='inspect'
         key=(self.size(),self.devicePixelRatioF(),self.layer,self.zoom,self.mode,self.mirror,
              self.blank,self.project.stock,self.project.origin,id(self.project.holes),self.project.overlap,
-             self.shown,self.view_color('mask'),self.view_color('silk'),self.project.job['serial'],self.project.job['marks'],
+             self.shown,self.view_color('mask'),self.view_color('silk'),self.project.job['serial'],self.project.name,self.project.job['marks'],
              self.project.soldered,self.show_route,frozenset(self.selected),
              inspector.active,inspector.net,inspector.ref,inspector.labels.isChecked(),inspector.traces.isChecked())
         margin=160
@@ -371,10 +370,25 @@ class Board(QWidget):
             self.cached_pan=QPointF(self.pan)
             self.cache_key=key
         p.drawPixmap(self.pan-self.cached_pan-QPointF(margin,margin),self.frame)
+        self.paint_overlay(p)
+
+    def paint_vector(self,p):
+        old_viewport=getattr(self,'viewport',None)
+        old_visible=getattr(self,'visible',None)
+        self.viewport=QRectF(self.rect())
+        try:
+            p.fillRect(self.viewport,QColor('#10171e'))
+            self.paint_frame(p)
+            self.paint_overlay(p)
+        finally:
+            self.viewport=old_viewport
+            self.visible=old_visible
+
+    def paint_overlay(self,p):
         tr=self.matrix()
         p.setRenderHint(QPainter.Antialiasing)
-        if inspect:
-            inspector.paint_hover(p,tr)
+        if self.mode=='inspect':
+            self.inspector.paint_hover(p,tr)
             return
         if self.mode=='assembly':return
         if self.mode=='text':
@@ -418,6 +432,13 @@ class Board(QWidget):
             color=QColor('#35665b' if key=='GTL' else '#394f67')
         # Clear polarity must erase only this Gerber, preserving lower layers.
         isolated=overlay and key in self.transparent
+        items=self.layers.get(key,())
+        vector=isolated and not isinstance(p.device(),QPixmap)
+        if vector:
+            # Clip earlier ink by subsequent clear apertures without rasterizing.
+            p.save()
+            items=reversed(items)
+            isolated=False
         if isolated:
             image=QPixmap(self.frame.size())
             image.setDevicePixelRatio(self.frame.devicePixelRatioF())
@@ -426,14 +447,22 @@ class Board(QWidget):
             target.setRenderHint(QPainter.Antialiasing)
             target.setTransform(p.transform())
         else:target=p
-        for path,width,fill,clear in self.layers.get(key,()):
+        for path,width,fill,clear in items:
             if self.zoom>1.3 and not path.boundingRect().adjusted(-width,-width,width,width).intersects(visible):continue
+            if vector and clear:
+                area=path if fill else QPainterPath()
+                if width:area=area.united(stroke(path,width))
+                clip=QPainterPath()
+                clip.addRect(visible)
+                p.setClipPath(clip.subtracted(area),Qt.IntersectClip)
+                continue
             if isolated:
                 target.setCompositionMode(QPainter.CompositionMode_Clear if clear else QPainter.CompositionMode_SourceOver)
             ink=background if clear else color
             target.setPen(QPen(ink,width,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin) if width else Qt.NoPen)
             target.setBrush(ink if fill else Qt.NoBrush)
             target.drawPath(path)
+        if vector:p.restore()
         if isolated:
             target.end()
             p.save()

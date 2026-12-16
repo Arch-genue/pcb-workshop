@@ -3,9 +3,9 @@ import math
 import re
 from collections import defaultdict
 
-from PyQt5.QtCore import Qt, QPointF, QRectF, pyqtSignal
+from PyQt5.QtCore import Qt, QPointF, QRectF
 from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QTransform
-from PyQt5.QtWidgets import QWidget
+from orbit import OrbitView
 
 
 WORD = re.compile(r'([A-Z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))')
@@ -140,30 +140,19 @@ def example(laser):
     return ('\n'.join(rows)+'\n').encode()
 
 
-class Plan(QWidget):
-    cursorXY=pyqtSignal(float,float)
-
+class Plan(OrbitView):
     def __init__(self):
         super().__init__()
-        self.setMouseTracking(True)
-        self.setCursor(Qt.CrossCursor)
-        self.setMinimumSize(320,200)
         self.origin=QPointF()
         self.bounds=QRectF(0,0,100,54)
         self.rapid=True
         self.laser=False
-        self.zoom=1.
-        self.pan=QPointF()
         self.probe=None
-        self.drag=None
         self.paths={}
         self.tool=QPointF()
         self.z=0.
         self.three=False
-        self.yaw=-.48
-        self.pitch=.78
         self.height_map=None
-        self.orbit=None
         self.cache=None
 
     def load(self,moves,lines=None):
@@ -187,10 +176,8 @@ class Plan(QWidget):
         self.bounds=QRectF(min(xs),min(ys),max(xs)-min(xs),max(ys)-min(ys))
         self.fit()
 
-    def fit(self):
-        self.zoom=1.
-        self.pan=QPointF()
-        self.update()
+    def rotation_changed(self):
+        self.cache=None
 
     def set_3d(self,active):
         self.three=active
@@ -198,12 +185,7 @@ class Plan(QWidget):
 
     def spatial(self,p):
         c=self.bounds.center()
-        a,b=math.cos(self.yaw),math.sin(self.yaw)
-        u,v=math.sin(self.pitch),math.cos(self.pitch)
-        def project(x,y,z):
-            x-=c.x()
-            y-=c.y()
-            return QPointF(a*x-b*y,u*(b*x+a*y)+v*z)
+        plane,project=self.projection()
         if self.cache is None:
             paths=defaultdict(QPainterPath)
             for _,kind,q,r in self.moves:
@@ -211,15 +193,11 @@ class Plan(QWidget):
                 path.moveTo(project(*q))
                 path.lineTo(project(*r))
             self.cache=paths
-        plane=QTransform(a,u*b,-b,u*a,0.,0.)
-        plane.translate(-c.x(),-c.y())
         r=self.bounds
         extent=plane.mapRect(r)
         for path in self.cache.values():
             extent=extent.united(path.controlPointRect())
-        scale=min((self.width()-108)/max(10,extent.width()),(self.height()-88)/max(10,extent.height()))*self.zoom
-        t=QTransform().translate(self.width()/2+self.pan.x(),self.height()/2+self.pan.y())
-        t.scale(scale,-scale).translate(-extent.center().x(),-extent.center().y())
+        t,scale=self.screen_transform(extent)
         p.setRenderHint(QPainter.Antialiasing)
         p.setTransform(plane*t)
         p.fillRect(r,QColor('#153339'))
@@ -244,11 +222,7 @@ class Plan(QWidget):
         p.setPen(QPen(QColor('#ffcf7e'),2))
         p.drawLine(tip,tip-QPointF(0,40))
         p.drawEllipse(tip,5,5)
-        origin=QPointF(62,self.height()-55)
-        for name,pt,color in [('X',QPointF(a,-u*b),'#ff8591'),('Y',QPointF(-b,-u*a),'#7fe3aa'),('Z',QPointF(0,-v),'#80baff')]:
-            p.setPen(QPen(QColor(color),2))
-            p.drawLine(origin,origin+pt*34)
-            p.drawText(origin+pt*47,name)
+        self.axes(p)
         p.setPen(QColor('#99b6c8'))
         p.drawText(16,23,'XYZ   ·   ЛКМ — вращение    ПКМ — сдвиг    Колесо — масштаб')
         p.drawText(self.width()-150,23,f'Z   {self.z:.3f} мм')
@@ -258,39 +232,6 @@ class Plan(QWidget):
         scale=min((self.width()-152)/max(10,r.width()),(self.height()-100)/max(10,r.height()))*self.zoom
         t=QTransform().translate(self.width()/2+12+self.pan.x(),self.height()/2+9+self.pan.y())
         return t.scale(scale,-scale).translate(-r.center().x(),-r.center().y())
-
-    def mousePressEvent(self,event):
-        self.orbit=self.three and event.button()==Qt.LeftButton
-        self.drag=event.pos()
-        self.setCursor(Qt.ClosedHandCursor)
-
-    def mouseReleaseEvent(self,event):
-        self.drag=None
-        self.setCursor(Qt.CrossCursor)
-
-    def mouseMoveEvent(self,event):
-        if self.drag is not None:
-            delta=event.pos()-self.drag
-            if self.orbit:
-                self.yaw+=delta.x()*.01
-                self.pitch=max(-1.5,min(1.5,self.pitch+delta.y()*.01))
-                self.cache=None
-            else:
-                self.pan+=QPointF(delta)
-            self.drag=event.pos()
-            self.update()
-        pt=self.matrix().inverted()[0].map(QPointF(event.pos()))
-        self.cursorXY.emit(pt.x(),pt.y())
-
-    def wheelEvent(self,event):
-        pos=event.position()
-        center=self.matrix().inverted()[0].map(pos)
-        self.zoom=min(40,max(.2,self.zoom*1.2**(event.angleDelta().y()/120)))
-        if not self.three:self.pan+=pos-self.matrix().map(center)
-        self.update()
-
-    def mouseDoubleClickEvent(self,event):
-        self.fit()
 
     def paintEvent(self,event):
         p=QPainter(self)

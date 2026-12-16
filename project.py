@@ -321,8 +321,16 @@ class Project:
             if not all(type(v)==bool for v in self.done) or len(state['changes'])!=len(self.holes) or len(self.done)!=len(STEPS) or not isinstance(self.notes,str):
                 raise ValueError('Повреждены данные проекта')
             self.holes=[replace(h,diameter=float(d),enabled=bool(e)) for h,(d,e) in zip(self.holes,state['changes'])]
+        if draft:self.name=self.job.get('project',self.name)
         self.job.update(project=self.name,rev=self.revision,preview=self.next_number)
         self.validate()
+
+    def component_side(self,ref):
+        layer=self.raw_parts.get(ref,{}).get('layer')
+        if layer in (1,2):return 'T' if layer==1 else 'B'
+        side=str(self.placement.get(ref,{}).get('LAYER','')).upper()
+        if side in ('T','B'):return side
+        return ''
 
     def assembly_parts(self):
         rows=self.job['bom_override'] or self.bom_rows

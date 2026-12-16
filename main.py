@@ -116,6 +116,9 @@ class Window(QMainWindow):
         self.stack.addWidget(root)
         self.home=Home(self,logo())
         self.stack.addWidget(self.home)
+        from pcb_view import Preview
+        self.preview3d=Preview(self)
+        self.stack.addWidget(self.preview3d)
         v=QVBoxLayout(root)
         v.setContentsMargins(0,0,0,0)
         v.setSpacing(0)
@@ -153,10 +156,9 @@ class Window(QMainWindow):
             head.addWidget(w)
         v.addWidget(header)
         self.board=Board()
-        self.toolbar=Toolbar(self)
+        self.toolbar=Toolbar(self,head)
         self.modes=self.toolbar.modes
         self.mirror=self.toolbar.mirror
-        self.stock_btn=self.toolbar.stock
         self.blank=self.toolbar.blank
         v.addWidget(self.toolbar)
         self.board.menuRequested.connect(self.context_menu)
@@ -216,6 +218,9 @@ class Window(QMainWindow):
             tabs.addWidget(tab)
             self.tabs[key]=tab
         tabs.addStretch()
+        self.show3d=button('3D',self.open_3d,'light')
+        self.show3d.setIcon(icon('box-seam'))
+        tabs.addWidget(self.show3d)
         self.undo=button('↶',lambda:self.history(False),'arrow')
         self.redo=button('↷',lambda:self.history(True),'arrow')
         self.undo.setToolTip('Отменить  Ctrl+Z')
@@ -237,11 +242,6 @@ class Window(QMainWindow):
         self.zoom.setToolTip('Вписать плату в окно  F')
         self.zoom.setMinimumWidth(75)
         controls.addWidget(self.route)
-        controls.addWidget(label('Снимок','muted'))
-        for fmt in ('PNG','PDF'):
-            snap=button(fmt,lambda _,ext=fmt:self.save_view(ext),'flat')
-            snap.setToolTip('Сохранить текущий вид без панелей в '+fmt)
-            controls.addWidget(snap)
         controls.addStretch()
         for w in [button('−',lambda:self.board.zoomBy(.8),'arrow'),self.zoom,button('+',lambda:self.board.zoomBy(1.25),'arrow'),button('Вписать',self.board.fit,'tab')]:
             controls.addWidget(w)
@@ -360,6 +360,21 @@ class Window(QMainWindow):
         if hasattr(self,'brand_text'):
             self.brand_text.setVisible(self.width()>=1220)
 
+    def open_3d(self):
+        if not self.project:return
+        try:self.preview3d.load(self.board)
+        except ValueError as e:
+            warn(self,e)
+            return
+        self.stack.setCurrentWidget(self.preview3d)
+        self.preview3d.view.setFocus()
+
+    def close_3d(self):
+        if self.stack.currentWidget()!=self.preview3d:return
+        self.stack.setCurrentIndex(0)
+        self.preview3d.view.release()
+        self.board.setFocus()
+
     def fullscreen(self):
         if self.isFullScreen():
             if self.was_maximized:self.showMaximized()
@@ -383,6 +398,7 @@ class Window(QMainWindow):
         self.fit_shortcut.setEnabled(not isinstance(new,QLineEdit))
 
     def go_home(self):
+        self.close_3d()
         if not self.confirm():return
         self.project=None
         self.autosave.stop()
@@ -396,6 +412,9 @@ class Window(QMainWindow):
         self.setWindowTitle('PCB Workshop')
 
     def shortcut(self,seq,fn):
+        if self.stack.currentWidget()==self.preview3d:
+            if seq=='Esc':return self.close_3d()
+            if seq not in ('Ctrl+O','Ctrl+S','Ctrl+Shift+S'):return
         if not self.project and seq!='Ctrl+O':return
         if self.board.mode=='assembly' and seq in ('Delete','Ctrl+A','Ctrl+E'):return
         if self.board.mode=='text' and seq in ('Delete','Ctrl+A'):
@@ -406,6 +425,7 @@ class Window(QMainWindow):
         fn()
 
     def find_pin(self):
+        self.close_3d()
         if self.board.mode=='assembly' and self.project:
             self.assembly.search.setFocus()
             self.assembly.search.selectAll()
@@ -428,12 +448,14 @@ class Window(QMainWindow):
         self.select(set())
 
     def set_mode(self,key):
+        self.close_3d()
         inspect=key=='inspect'
         assembly=key=='assembly'
         special=inspect or assembly
         if assembly and not self.modes['assembly'].isEnabled():return
         if inspect and not self.project.connectivity:return
         if key=='text' and not self.modes['text'].isEnabled():return
+        self.toolbar.show_mode(key)
         self.layout_ui.switch(key)
         self.route.setVisible(not special)
         self.undo.setVisible(not inspect)
@@ -501,15 +523,21 @@ class Window(QMainWindow):
         self.board.fit()
 
     def stock_dialog(self):
-        d=Stock(self,self.project.stock if self.project else self.prefs.stock)
-        if d.exec_():
-            self.prefs.stock=tuple(f.value() for f in d.fields)
-            self.prefs.store()
-            if self.project:
-                self.change(stock=self.prefs.stock)
+        p=self.project
+        d=Stock(self,p.stock if p else self.prefs.stock,p.name if p else None)
+        if not d.exec_():return
+        stock=tuple(f.value() for f in d.fields)
+        if p:
+            name=d.name.text().strip()
+            resized=stock!=p.stock
+            self.change(stock=stock,name=name,job=dict(p.job,project=name))
+            if resized:
                 self.blank.setChecked(True)
                 self.board.fit()
-            else:self.home.refresh()
+        else:
+            self.prefs.stock=stock
+            self.prefs.store()
+            self.home.refresh()
 
     def tools_dialog(self):
         if Tools(self).exec_() and self.project:self.refresh()
@@ -524,6 +552,7 @@ class Window(QMainWindow):
         DxfDialog(self).exec_()
 
     def title(self):
+        if self.stack.currentWidget()==self.preview3d:self.preview3d.update_title()
         title=self.project.name+(' *' if self.dirty else '')
         self.pending.setVisible(self.dirty)
         self.brand_text.setVisible(self.width()>=1220)
@@ -550,6 +579,7 @@ class Window(QMainWindow):
             warn(self,f'Не удалось открыть {Path(path).name}\n{e}')
             return False
         self.autosave.stop()
+        self.close_3d()
         self.project=project
         self.incoming.reset()
         self.stack.setCurrentIndex(0)
@@ -887,7 +917,6 @@ class Window(QMainWindow):
         n=sum(h.kind=='via' for h in p.holes)
         self.modes['via'].setText(f'Пайка Via  {len(p.soldered)}/{n}')
         self.modes['via'].setEnabled(n>0)
-        self.stock_btn.setText('%g × %g мм'%p.stock)
         self.toolbar.measure()
         self.undo.setEnabled(bool(self.previous))
         self.redo.setEnabled(bool(self.future))
@@ -937,11 +966,11 @@ class Window(QMainWindow):
 
     def snapshot(self):
         p=self.project
-        return p.holes,p.overlap,p.notes,p.done,p.origin,p.stock,p.soldered,p.job
+        return p.holes,p.overlap,p.notes,p.done,p.origin,p.stock,p.soldered,p.job,p.name
 
     def set_state(self,state):
         p=self.project
-        p.holes,p.overlap,p.notes,p.done,p.origin,p.stock,p.soldered,p.job=state
+        p.holes,p.overlap,p.notes,p.done,p.origin,p.stock,p.soldered,p.job,p.name=state
 
     def change(self,**changes):
         old=self.snapshot()
@@ -1039,6 +1068,7 @@ class Window(QMainWindow):
         if name and self.confirm() and self.load(name):self.save_as()
 
     def manage(self):
+        self.close_3d()
         if not self.project:return
         if (self.dirty or not self.project.token) and not self.save():return
         from revisions import Manager

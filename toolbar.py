@@ -6,7 +6,7 @@ from PyQt5.QtCore import Qt,QSize,QEvent,QObject,QTimer
 from PyQt5.QtGui import QIcon,QPixmap
 from PyQt5.QtWidgets import (QWidget,QFrame,QToolButton,QHBoxLayout,QVBoxLayout,
     QSplitter,QStackedWidget,QSizePolicy,QLabel,QDialog,QListWidget,QFormLayout,QCheckBox,
-    QComboBox,QDoubleSpinBox,QFileDialog,QLineEdit)
+    QMenu,QComboBox,QDoubleSpinBox,QFileDialog,QLineEdit)
 from dialogs import button,label,warn
 
 
@@ -31,7 +31,7 @@ class NoHints(QObject):
 
 
 class Toolbar(QFrame):
-    def __init__(self,w):
+    def __init__(self,w,header):
         super().__init__()
         self.setObjectName('cad')
         self.row=QHBoxLayout(self)
@@ -39,15 +39,28 @@ class Toolbar(QFrame):
         self.row.setContentsMargins(10,4,10,5)
         self.buttons=[]
         self.modes={}
-        for key,text,image in [('inspect','BoardView','cpu'),('assembly','Монтаж','motherboard'),
-                ('measure','Линейка','rulers'),('text','Текст','fonts'),('zero','Ноль XY','crosshair'),
+        self.view=self.tool('Вид','aspect-ratio',None,layout=self.row)
+        self.view.setObjectName('workspace')
+        self.view.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.view.setIconSize(QSize(25,25))
+        self.view.setFixedWidth(148)
+        self.view.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Expanding)
+        menu=self.menu(self.view)
+        self.views={}
+        for key,title,img in [('', 'Вид','aspect-ratio'),('inspect','BoardView','cpu'),('assembly','Монтаж','motherboard')]:
+            action=menu.addAction(icon(img),title,lambda checked=False,k=key:w.set_mode(k))
+            action.setCheckable(True)
+            self.views[key]=action
+            if key:self.modes[key]=action
+        self.divider()
+        for key,text,image in [('measure','Линейка','rulers'),('text','Текст','fonts'),('zero','Ноль XY','crosshair'),
                 ('via','Пайка Via','record-circle')]:
             self.modes[key]=self.tool(text,image,lambda on,k=key:w.set_mode(k if on else ''),True)
         self.divider()
         self.mirror=self.tool('Зеркало','arrow-left-right',w.mirror_view,True)
         self.blank=self.tool('Рамка','bounding-box',None,True)
         self.blank.toggled.connect(w.blank_view)
-        self.stock=self.tool('Заготовка','box-seam',w.stock_dialog)
+        self.stock=self.tool('Настройки проекта','box-seam',w.stock_dialog)
         self.row.addStretch()
         self.divider()
         self.tool('Панель','grid-3x2-gap',w.panel_dialog)
@@ -55,17 +68,36 @@ class Toolbar(QFrame):
         from machine_link import launch
         self.tool('Станок','sliders',lambda:launch(w))
         self.tool('Свёрла','tools',w.tools_dialog)
-        self.tool('DXF','download',w.dxf_dialog)
+        self.export=self.tool('Экспорт','download',None)
+        menu=self.menu(self.export)
+        menu.addAction(icon('aspect-ratio'),'PNG  ·  Текущий вид',lambda:w.save_view('PNG'))
+        menu.addAction(icon('files'),'PDF  ·  Цветной вектор',lambda:w.save_view('PDF'))
+        menu.addSeparator()
+        menu.addAction(icon('bounding-box'),'DXF  ·  Чертёж',w.dxf_dialog)
         self.divider()
         self.left=self.tool('Слева','layout-sidebar',lambda:w.layout_ui.toggle(0),True)
         self.right=self.tool('Справа','layout-sidebar-reverse',lambda:w.layout_ui.toggle(1),True)
-        self.full=self.tool('Экран','arrows-fullscreen',w.fullscreen,True)
-        self.tool('Настройки','gear',w.settings)
+        self.divider(header)
+        self.full=self.tool('На весь экран','arrows-fullscreen',w.fullscreen,True,header)
+        self.settings=self.tool('Настройки программы','gear',w.settings,layout=header)
         self.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
         self.compact=False
         self.metrics=None
 
-    def tool(self,text,image,slot,check=False):
+    def menu(self,button):
+        menu=QMenu(button)
+        button.setMenu(menu)
+        button.setPopupMode(QToolButton.InstantPopup)
+        return menu
+
+    def show_mode(self,key):
+        current=self.views.get(key,self.views[''])
+        for action in self.views.values():action.setChecked(action is current)
+        self.view.setText(current.text())
+        self.view.setIcon(current.icon())
+        self.view.setAccessibleName('Режим работы · '+current.text())
+
+    def tool(self,text,image,slot,check=False,layout=None):
         b=QToolButton()
         b.setText(text)
         b.setAccessibleName(text)
@@ -75,17 +107,21 @@ class Toolbar(QFrame):
         b.setCheckable(check)
         b.setFocusPolicy(Qt.NoFocus)
         if slot:b.clicked.connect(slot)
-        self.buttons.append(b)
-        self.row.addWidget(b)
+        if layout is None:
+            self.buttons.append(b)
+            layout=self.row
+        else:b.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        layout.addWidget(b)
         return b
 
-    def divider(self):
+    def divider(self,layout=None):
+        if layout is None:layout=self.row
         line=QFrame()
         line.setObjectName('divider')
         line.setFixedSize(1,30)
-        self.row.addSpacing(4)
-        self.row.addWidget(line)
-        self.row.addSpacing(4)
+        layout.addSpacing(4)
+        layout.addWidget(line)
+        layout.addSpacing(4)
 
     def adapt(self):
         style=Qt.ToolButtonIconOnly if self.compact or self.width()<self.required else Qt.ToolButtonTextUnderIcon
