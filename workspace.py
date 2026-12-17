@@ -112,7 +112,7 @@ class Home(QWidget):
         left.addWidget(button('＋  Создать проект из ZIP',window.new_project,'primary'))
         from toolbar import icon
         from machine_link import launch
-        for title,img,fn in [('Станок GRBL','sliders',lambda:launch(window)),('Папка обмена EasyEDA…','arrow-left-right',lambda:window.incoming.choose()),
+        for title,img,fn in [('Калибровка','crosshair',window.open_calibration),('Станок GRBL','sliders',lambda:launch(window)),('Папка обмена EasyEDA…','arrow-left-right',lambda:window.incoming.choose()),
                              ('Открыть файл     Ctrl+O','folder2-open',window.open_dialog),
                              ('Менеджер свёрл','tools',window.tools_dialog),
                              ('Размер заготовки','box-seam',window.stock_dialog),

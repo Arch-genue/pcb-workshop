@@ -95,7 +95,11 @@ class Controls:
                                        'background:#234c45;color:#82f5ce' if c.ready else '')
         matching=c.settings.get(32)==int(self.laser)
         self.start_btn.setEnabled(c.ready and not self.sample and not self.load_failed)
-        self.outline_btn.setEnabled(c.ready and not self.sample and not self.load_failed)
+        if not online:self.lit_frame.setChecked(False)
+        self.lit_frame.setEnabled(online and not busy and (c.beam_ready or self.lit_frame.isChecked()))
+        self.aim_btn.setEnabled(self.laser and c.beam_ready and not self.held)
+        self.outline_btn.setEnabled(c.ready and not self.sample and not self.load_failed
+                                    and (not self.lit_frame.isChecked() or c.beam_ready))
         self.pause_btn.setText('▶ Продолжить' if c.paused else 'Ⅱ  Пауза')
         self.probe_btn.setEnabled(c.ready and not self.laser)
         self.scan.setEnabled(c.ready and not self.laser and not self.sample and not self.load_failed)
@@ -112,7 +116,7 @@ class Controls:
         self.read_settings.setEnabled(online and not busy and bool(c.version))
         self.edit_settings.setEnabled(c.ready and bool(c.settings))
         self.run_macro.setEnabled(c.ready and bool(self.macros.count()))
-        self.adjust.setEnabled(online and bool(c.version))
+        self.adjust.setEnabled(online and bool(c.version) and c.task not in ('Прицел','Обход'))
         self.feedback.setText('Подача / быстрый ход / S     '+'  ·  '.join(v+'%' for v in c.overrides))
         self.inputs.setText('   '.join(('● ' if a in c.pins else '○ ')+b
                                          for a,b in zip('XYZPD',['X','Y','Z','Щуп','Дверь'])))
@@ -136,6 +140,8 @@ class Controls:
         else:
             self.output.setText('Автономный просмотр')
             self.output.setStyleSheet('')
+        if self.laser and c.ready and not c.beam_ready:
+            self.output.setText('Проверьте $30–32 и коррекцию S')
         if self.surface:
             self.plan.height_map=self.surface
             self.map_info.setText(f'Промерено {len(self.surface.values)} из {self.surface.nx*self.surface.ny}')
@@ -278,10 +284,32 @@ class Controls:
         letters=''.join('XYZ'[i]+'0' for i in axes)
         self.submit('Ноль',['G21G10L20P1'+letters,'$G'],f'Записать ноль {letters} в G54 в текущей позиции?')
 
+    def frame_label(self):
+        self.outline_btn.setText('Обход · S1' if self.lit_frame.isChecked() else 'Обход')
+        if hasattr(self,'c'):self.sync()
+
+    def aim_laser(self):
+        if not self.laser or not self.c.beam_ready or self.held:return
+        if not confirm(self,'Прицел лазера',
+                'Включить неподвижный луч M3 S1 на 1 секунду? Даже S1 может быть опасен. '
+                'Проверьте защиту глаз и рабочей зоны.'):return
+        if self.laser and not self.held:
+            try:self.c.aim()
+            except ValueError as exc:self.problem(exc)
+
     def frame_job(self):
-        if not self.sample and not self.load_failed:
-            self.submit('Обход',outline(self.plan.bounds,self.feed.value()),
-                        'Обойти рамку XY с M5 на текущей высоте Z? Убедитесь в свободном ходе.\n'+self.extent.text(),True)
+        if self.sample or self.load_failed or not self.c.ready:return
+        lit=self.laser and self.lit_frame.isChecked()
+        feed=self.feed.value()
+        try:lines=outline(self.plan.bounds,feed,lit)
+        except ValueError as exc:
+            self.problem(exc)
+            return
+        text=('Подъезд без луча. Обход с лазером M4 S1. Проверьте защиту глаз и рабочей зоны.'
+              if lit else 'Обход с выключенным инструментом M5.')
+        if not confirm(self,'Обход',f'{text}\nF{feed} на текущей высоте Z. Проверьте свободный ход.\n'+self.extent.text()):return
+        if lit and not (self.laser and self.c.beam_ready):return
+        self.submit('Обход',lines,mode=True)
 
     def probe_dialog(self,mapping):
         c=self.c

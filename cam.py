@@ -259,17 +259,28 @@ def program(rows):
     return ('\n'.join(rows+['M5','M2',''])).encode('ascii')
 
 
+def laser_blocks(blocks,maximum):
+    """Emit contiguous raster jobs with explicit, unpowered positioning."""
+    positive(maximum)
+    rows=['(GRBL 1.1 LASER - CHECK $32=1)','M5','G21 G17 G90 G94 G54','M4 S0']
+    for name,feed,power,lines in blocks:
+        positive(feed,power)
+        if power>maximum or int(power)!=power:raise ValueError('Проверьте S и предел $30')
+        if name:rows.append(f'({name} F{feed:g} S{int(power)})')
+        rows.append(f'F{feed:.3f}')
+        start=len(rows)
+        for a,b in lines:
+            rows.extend(['G0 '+coord(a)+' S0','G1 '+coord(b)+f' S{int(power)}'])
+        if len(rows)==start:raise ValueError('Нет линий обработки')
+    if len(rows)==4:raise ValueError('Нет линий обработки')
+    return program(rows)
+
+
 def laser(p,lines,side,feed,power,maximum):
-    positive(feed,power,maximum)
-    if power>maximum or int(power)!=power:raise ValueError('Проверьте S и предел $30')
-    if not lines:raise ValueError('Нет линий обработки')
     def point(pt):
         x,y=p.local(pt)
-        return coord((-x if side=='B' else x,y))
-    rows=['(GRBL 1.1 LASER - CHECK $32=1)','M5','G21 G17 G90 G94 G54','M4 S0',f'F{feed:.3f}']
-    for a,b in lines:
-        rows.extend(['G0 '+point(a)+' S0','G1 '+point(b)+f' S{int(power)}'])
-    return program(rows)
+        return (-x if side=='B' else x,y)
+    return laser_blocks([('',feed,power,((point(a),point(b)) for a,b in lines))],maximum)
 
 
 def split_tabs(loop,width):

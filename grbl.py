@@ -1,4 +1,4 @@
-"""Non-blocking GRBL 1.1 send/response transport. Only one line in flight."""
+"""Non-blocking GRBL 1.1 send/response transport. One line in flight except the bounded aiming pulse."""
 import math
 import re
 import time
@@ -63,6 +63,7 @@ class Controller(QObject):
     def reset_batch(self):
         self.task=''
         self.pending=''
+        self.pulse_replies=[]
         self.source=None
         self.paused=False
         self.drain=False
@@ -120,7 +121,9 @@ class Controller(QObject):
             self.disconnect_port('Ошибка UART. Проверьте состояние станка.')
 
     def tick(self):
-        if self.task=='Связь' and time.monotonic()-self.started>6:
+        if self.task=='Прицел' and time.monotonic()-self.started>2.5:
+            self.fault('Нет подтверждения отключения лазера. Проверьте станок.')
+        elif self.task=='Связь' and time.monotonic()-self.started>6:
             self.disconnect_port('Нет ответа на запрос версии или параметров GRBL.')
         elif time.monotonic()-self.last>5:
             if self.version:
@@ -166,10 +169,24 @@ class Controller(QObject):
             self.settings.clear()
             self.finish(False)
             self.message.emit('Настройки записаны не полностью. Прочитайте $$ повторно.')
-        elif self.task in ('УП','Карта','Щуп','Обход','Макрос','Шпиндель'):
+        elif self.task in ('УП','Карта','Щуп','Обход','Макрос','Шпиндель','Прицел'):
             self.reset()
         else:
             self.finish(False)
+
+    @property
+    def beam_ready(self):
+        return self.ready and self.beam_compatible
+
+    @property
+    def beam_compatible(self):
+        return (self.settings.get(32)==1 and self.settings.get(31)==0
+                and self.settings.get(30,0)>=100 and self.overrides[-1:]==['100']
+                and not set('SC').intersection(self.accessories) and 'D' not in self.pins)
+
+    def aim(self):
+        if not self.beam_ready:raise ValueError('Проверьте режим лазера и диапазон S.')
+        self.start('Прицел',['M5S0'])
 
     def start(self,name,commands):
         if not self.port or self.task or self.paused or self.state not in ('Idle','Alarm'):
@@ -223,6 +240,9 @@ class Controller(QObject):
             self.write(b'\x85')
 
     def hold(self):
+        if self.task=='Прицел':
+            self.reset()
+            return
         if self.task=='JOG' or self.state=='Jog':
             self.cancel_jog()
         elif self.port and (self.task or self.state=='Run'):
@@ -252,6 +272,23 @@ class Controller(QObject):
             if self.pending.startswith(('G10','G21G10','$13=','$H')):
                 self.wco=None
                 self.invalidated.emit()
+            if self.task=='Прицел':
+                if self.pending=='M5S0' and self.sent==0:
+                    if (self.state!='Idle' or self.paused or not self.beam_compatible
+                            or time.monotonic()-self.started>.75):
+                        self.fault('Прицел отменён. Проверьте состояние GRBL.')
+                        return
+                    # Queue shutoff alongside the pulse instead of waiting for a host timer.
+                    burst=['G1M3S1F100','G4P1','M5S0','G0']
+                    self.sent=1
+                    self.pending=burst[0]
+                    self.pulse_replies=burst[1:]
+                    self.message.emit('→  '+'  ·  '.join(burst))
+                    self.write(('\n'.join(burst)+'\n').encode('ascii'))
+                    return
+                if self.pulse_replies:
+                    self.pending=self.pulse_replies.pop(0)
+                    return
             self.pending=''
             self.sent+=1
             if self.task=='УП':

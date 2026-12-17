@@ -48,6 +48,9 @@ class Tests(unittest.TestCase):
         frame=outline(QRectF(1,2,10,10),500)
         self.assertEqual(frame[0],'M5')
         self.assertEqual(frame[-1],frame[2])
+        lit=outline(QRectF(1,2,10,10),500,True)
+        self.assertEqual(lit,frame[:2]+[frame[2]+' S0','M4 S0']+
+                         [line+' S1' for line in frame[3:]]+['M5 S0','G0'])
 
 
 @unittest.skipUnless(QSerialPort and hasattr(os,'openpty'),'Нужен QtSerialPort и PTY')
@@ -84,6 +87,61 @@ class SerialTests(unittest.TestCase):
         self.expect(b'?')
         self.tell(IDLE)
         self.assertTrue(self.c.ready)
+
+    def start_aim(self):
+        self.w.switch(1)
+        self.c.settings.update({31:0,32:1})
+        self.w.sync()
+        with patch('machine_controls.confirm',return_value=True):
+            self.w.aim_btn.click()
+        self.expect(b'M5S0\n')
+
+    def test_aim(self):
+        self.assertRaises(ValueError,self.c.aim)
+        self.start_aim()
+        self.tell('ok')
+        self.expect(b'G1M3S1F100\nG4P1\nM5S0\nG0\n')
+        self.tell('ok','ok','ok','ok')
+        self.expect(b'?')
+        self.tell(IDLE)
+        self.assertTrue(self.c.ready)
+        self.w.lit_frame.setChecked(True)
+        self.w.switch(0)
+        self.assertFalse(self.w.lit_frame.isChecked())
+
+    def test_aim_override_changed(self):
+        self.start_aim()
+        self.tell(IDLE.replace('100>','110>'),'ok')
+        self.expect(b'\x18')
+
+    def test_aim_abort(self):
+        self.start_aim()
+        self.tell('ok')
+        self.expect(b'G1M3S1F100\nG4P1\nM5S0\nG0\n')
+        self.c.hold()
+        self.expect(b'\x18')
+
+    def test_lit_outline(self):
+        self.c.settings.update({31:0,32:1})
+        self.w.switch(1)
+        self.w.load(b'(GRBL 1.1 LASER)\nM5\nG21 G90\nM4 S0\nG0 X1 Y2\nG1 X3 Y5 S30 F200\nM5\nM2','test.nc')
+        self.assertFalse(self.w.lit_frame.isChecked())
+        self.w.lit_frame.click()
+        with patch('machine_controls.confirm',return_value=True):
+            self.w.outline_btn.click()
+        self.assertEqual(self.c.task,'Обход')
+        for s in outline(self.w.plan.bounds,self.w.feed.value(),True):
+            self.expect((command(s)+'\n').encode())
+            self.tell('ok')
+        self.expect(b'?')
+        self.tell(IDLE)
+        self.assertTrue(self.c.ready)
+
+    def test_aim_timeout(self):
+        self.start_aim()
+        self.c.started-=3
+        self.c.tick()
+        self.expect(b'\x18')
 
     def tell(self,*lines):
         os.write(self.master,('\r\n'.join(lines)+'\r\n').encode())

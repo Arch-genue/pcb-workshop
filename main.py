@@ -119,6 +119,7 @@ class Window(QMainWindow):
         from pcb_view import Preview
         self.preview3d=Preview(self)
         self.stack.addWidget(self.preview3d)
+        self.calibration=None
         v=QVBoxLayout(root)
         v.setContentsMargins(0,0,0,0)
         v.setSpacing(0)
@@ -361,6 +362,19 @@ class Window(QMainWindow):
         if hasattr(self,'brand_text'):
             self.brand_text.setVisible(self.width()>=1220)
 
+    def open_calibration(self):
+        if self.calibration is None:
+            from calibration import Calibration
+            self.calibration=Calibration(self)
+            self.stack.addWidget(self.calibration)
+        self.calibration.refresh()
+        self.stack.setCurrentWidget(self.calibration)
+
+    def close_calibration(self):
+        if self.stack.currentWidget()!=self.calibration:return
+        self.stack.setCurrentWidget(self.stack.widget(0) if self.project else self.home)
+        if self.project:self.board.setFocus()
+
     def open_3d(self):
         if not self.project:return
         try:self.preview3d.load(self.board)
@@ -413,6 +427,9 @@ class Window(QMainWindow):
         self.setWindowTitle('PCB Workshop')
 
     def shortcut(self,seq,fn):
+        if self.stack.currentWidget()==self.calibration:
+            if seq=='Esc':return self.close_calibration()
+            if seq not in ('Ctrl+O','Ctrl+S','Ctrl+Shift+S'):return
         if self.stack.currentWidget()==self.preview3d:
             if seq=='Esc':return self.close_3d()
             if seq not in ('Ctrl+O','Ctrl+S','Ctrl+Shift+S'):return
@@ -426,6 +443,7 @@ class Window(QMainWindow):
         fn()
 
     def find_pin(self):
+        self.close_calibration()
         self.close_3d()
         if self.board.mode=='assembly' and self.project:
             self.assembly.search.setFocus()
@@ -449,6 +467,7 @@ class Window(QMainWindow):
         self.select(set())
 
     def set_mode(self,key):
+        self.close_calibration()
         self.close_3d()
         inspect=key=='inspect'
         assembly=key=='assembly'
@@ -1070,6 +1089,7 @@ class Window(QMainWindow):
         if name and self.confirm() and self.load(name):self.save_as()
 
     def manage(self):
+        self.close_calibration()
         self.close_3d()
         if not self.project:return
         if (self.dirty or not self.project.token) and not self.save():return

@@ -3,7 +3,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 root = Path(__file__).resolve().parent
-modules = ('orbit packages3d pcb_view machine grbl machine_jobs machine_controls machine_link machine_view toolbar context_menu main panel bom assembly storage comparison revisions '
+modules = ('calibration orbit packages3d pcb_view machine grbl machine_jobs machine_controls machine_link machine_view toolbar context_menu main panel bom assembly storage comparison revisions '
            'cam fabrication board boardview connectivity dialogs project drawing workspace')
 files = [root / (name+'.py') for name in modules.split()]
 files += [root/'style.qss', root/'LICENSE', root/'icons/LICENSE']

@@ -4,12 +4,14 @@ import re
 from grbl import command
 
 
-def outline(bounds,feed):
+def outline(bounds,feed,lit=False):
     x,y,u,v=bounds.getCoords()
     if x==u and y==v:
         raise ValueError('У задания нет границ XY.')
-    return ['M5','G21 G90 G54 G94']+[
-        f'G1 X{a:.5f} Y{b:.5f} F{feed}' for a,b in [(x,y),(u,y),(u,v),(x,v),(x,y)]]
+    path=[f'G1 X{a:.5f} Y{b:.5f} F{feed}' for a,b in [(x,y),(u,y),(u,v),(x,v),(x,y)]]
+    setup=['M5','G21 G90 G54 G94']
+    if not lit:return setup+path
+    return setup+[path[0]+' S0','M4 S0']+[line+' S1' for line in path[1:]]+['M5 S0','G0']
 
 
 def probe_z(controller,depth,feed,plate,retract):

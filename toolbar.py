@@ -52,6 +52,8 @@ class Toolbar(QFrame):
             action.setCheckable(True)
             self.views[key]=action
             if key:self.modes[key]=action
+        menu.addSeparator()
+        self.calibration=menu.addAction(icon('sliders'),'Калибровка',w.open_calibration)
         self.divider()
         for key,text,image in [('measure','Линейка','rulers'),('text','Текст','fonts'),('zero','Ноль XY','crosshair'),
                 ('via','Пайка Via','record-circle')]:
