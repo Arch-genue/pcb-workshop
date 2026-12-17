@@ -144,6 +144,19 @@ class Board(QWidget):
     def load(self,project):
         self.cache_key=None
         self.project=project
+        # Centers are fixed across drill edits. Limit marker sizes in tight clusters.
+        from connectivity import Grid
+        grid=Grid()
+        self.via_spacing={}
+        for i,h in enumerate(project.holes):
+            if h.kind!='via':continue
+            x,y=h.center
+            self.via_spacing[i]=3.
+            for j in grid.query(QRectF(x-3,y-3,6,6)):
+                d=math.dist(h.center,project.holes[j].center)
+                self.via_spacing[i]=min(self.via_spacing[i],d)
+                self.via_spacing[j]=min(self.via_spacing[j],d)
+            grid.insert(i,QRectF(x,y,0,0))
         self.layers={}
         self.selected.clear()
         self.hover=None
@@ -195,6 +208,11 @@ class Board(QWidget):
         self.zoomBy(1.18**(e.angleDelta().y()/120),e.position())
 
     def hit(self,pos):
+        if self.mode=='via':
+            pt=self.world(pos)
+            distance,i=min(((math.dist(pt,self.project.holes[i].center)*self.scale,i) for i in self.via_spacing),default=(math.inf,None))
+            if i is not None and distance<=max(8,self.via_radius(i)+2):return i
+            return None
         if 'DRL' not in self.shown or not self.project.holes:return None
         pt=self.world(pos)
         d,i=min((max(0,segment_distance(pt,h)-h.diameter/2),i) for i,h in enumerate(self.project.holes))
@@ -344,7 +362,7 @@ class Board(QWidget):
         key=(self.size(),self.devicePixelRatioF(),self.layer,self.zoom,self.mode,self.mirror,
              self.blank,self.project.stock,self.project.origin,id(self.project.holes),self.project.overlap,
              self.shown,self.view_color('mask'),self.view_color('silk'),self.project.job['serial'],self.project.name,self.project.job['marks'],
-             self.project.soldered,self.show_route,frozenset(self.selected),
+             self.show_route,frozenset(self.selected),
              inspector.active,inspector.net,inspector.ref,inspector.labels.isChecked(),inspector.traces.isChecked())
         margin=160
         # While the wheel is moving, transform the last frame around the cursor.
@@ -384,6 +402,42 @@ class Board(QWidget):
             self.viewport=old_viewport
             self.visible=old_visible
 
+    def via_radius(self,i):
+        drill=self.project.holes[i].diameter*self.scale/2
+        return max(4.,min(9.,self.scale*self.via_spacing[i]*.47),drill+1.5)
+
+    def paint_vias(self,p,tr):
+        # Keep the expensive Gerber frame cached when a solder joint is marked.
+        p.fillRect(self.rect(),QColor(4,11,18,176))
+        for done in (True,False):
+            ink=QColor('#65e9bb' if done else '#ffc34c')
+            for i in self.via_spacing:
+                if (i in self.project.soldered)!=done:continue
+                q=tr.map(QPointF(*self.project.holes[i].center))
+                r=self.via_radius(i)
+                if not QRectF(self.rect()).adjusted(-r-6,-r-6,r+6,r+6).contains(q):continue
+                p.setPen(QPen(QColor('#06121c'),2))
+                p.setBrush(QColor('#103932') if done else ink)
+                p.drawEllipse(q,r,r)
+                p.setPen(Qt.NoPen)
+                if done:
+                    p.setPen(QPen(ink,2,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawEllipse(q,r-.8,r-.8)
+                    k=min(10.,r)
+                    p.drawLine(q+QPointF(-.5*k,0),q+QPointF(-.13*k,.34*k))
+                    p.drawLine(q+QPointF(-.13*k,.34*k),q+QPointF(.51*k,-.38*k))
+                else:
+                    p.setBrush(QColor('#251b0d'))
+                    p.drawEllipse(q,r*.44,r*.44)
+        if self.hover in self.via_spacing:
+            h=self.project.holes[self.hover]
+            q=tr.map(QPointF(*h.center))
+            r=self.via_radius(self.hover)+3
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor('#ffffff'),1.8))
+            p.drawEllipse(q,r,r)
+
     def paint_overlay(self,p):
         tr=self.matrix()
         p.setRenderHint(QPainter.Antialiasing)
@@ -391,6 +445,9 @@ class Board(QWidget):
             self.inspector.paint_hover(p,tr)
             return
         if self.mode=='assembly':return
+        if self.mode=='via':
+            self.paint_vias(p,tr)
+            return
         if self.mode=='text':
             p.setTransform(tr)
             if 0<=self.edit_index<len(self.project.job['marks']):
@@ -559,6 +616,16 @@ class Board(QWidget):
             p.restore()
             self.inspector.paint(p,tr)
             return
+        if self.mode=='via':
+            if 'DRL' in self.shown:
+                p.setBrush(QColor('#0b1821'))
+                for h in self.project.holes:
+                    if h.kind=='via':continue
+                    p.setPen(QPen(QColor('#8a9eae'),max(h.diameter,3/z),Qt.SolidLine,Qt.RoundCap))
+                    if h.end:p.drawLine(QPointF(*h.start),QPointF(*h.end))
+                    else:p.drawPoint(QPointF(*h.start))
+            p.restore()
+            return
         if 'DRL' not in self.shown:
             p.restore()
             return
@@ -576,8 +643,6 @@ class Board(QWidget):
         for i,h in enumerate(self.project.holes):
             if not h.end and not visible.adjusted(-h.diameter,-h.diameter,h.diameter,h.diameter).contains(*h.start):continue
             color=QColor(colors[h.diameter] if h.enabled else '#62717a')
-            if self.mode=='via':
-                color=QColor(('#6ff6bd' if i in self.project.soldered else '#ffba45') if h.kind=='via' else '#62717a')
             a,c=QPointF(*h.start),QPointF(*(h.end or h.start))
             width=max(h.diameter,5/z)
             def stroke(d,ink):
@@ -598,17 +663,6 @@ class Board(QWidget):
                 p.setPen(QPen(color,3/z,Qt.SolidLine,Qt.RoundCap))
                 for q in h.points(self.project.overlap): p.drawPoint(QPointF(*q))
         p.restore()
-        if self.mode=='via':
-            for i,h in enumerate(self.project.holes):
-                if h.kind!='via':continue
-                q=tr.map(QPointF(*h.center))
-                done=i in self.project.soldered
-                p.setPen(QPen(QColor('#75f3c5' if done else '#ffc051'),1.6))
-                p.setBrush(QColor('#183534' if done else '#3d3021'))
-                p.drawEllipse(q,7,7)
-                if done:
-                    p.drawLine(q+QPointF(-4,0),q+QPointF(-1,3))
-                    p.drawLine(q+QPointF(-1,3),q+QPointF(4,-3))
         if self.project.origin is not None:
             pos=tr.map(QPointF(*self.project.zero))
             p.setPen(QPen(QColor('#fff2a1'),1.6))

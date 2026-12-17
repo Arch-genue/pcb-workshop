@@ -126,6 +126,7 @@ class Window(QMainWindow):
         header.setObjectName('header')
         head=QHBoxLayout(header)
         head.setContentsMargins(17,12,17,12)
+        head.setSpacing(4)
         brand=label('')
         brand.setPixmap(logo())
         self.name=label('','project')
@@ -457,7 +458,7 @@ class Window(QMainWindow):
         if key=='text' and not self.modes['text'].isEnabled():return
         self.toolbar.show_mode(key)
         self.layout_ui.switch(key)
-        self.route.setVisible(not special)
+        self.route.setVisible(not special and key!='via')
         self.undo.setVisible(not inspect)
         self.redo.setVisible(not inspect)
         for k,tab in self.tabs.items():
@@ -472,9 +473,10 @@ class Window(QMainWindow):
         self.inspector.hover=None
         for k,w in self.modes.items():
             w.setChecked(k==key)
+        self.board.hover=None
         self.board.mode=key
         self.board.text_pos=None
-        if key in ('measure','via','zero') and 'DRL' not in self.board.shown:
+        if key in ('measure','zero') and 'DRL' not in self.board.shown:
             self.set_layers(self.board.shown|{'DRL'})
         if key=='text':
             self.side_tabs.setCurrentIndex(2)
@@ -495,7 +497,7 @@ class Window(QMainWindow):
                            'assembly':'Пробел — одна деталь    Shift+Пробел — группа',
                            'text':'Щелчок — поставить текст    Esc — выход',
                            'zero':'Выберите центр отверстия · Esc выход',
-                           'via':'Щелчок по Via — отметить пайку · Esc выход',
+                           'via':'Жёлтые — осталось · ✓ — запаяно · Esc выход',
                            '':'Колесо — масштаб   ПКМ — сдвиг   Ctrl — добавить'}[key])
         self.board.update()
 
@@ -920,7 +922,7 @@ class Window(QMainWindow):
         self.toolbar.measure()
         self.undo.setEnabled(bool(self.previous))
         self.redo.setEnabled(bool(self.future))
-        self.process.setText(f'Маршрут   {sum(p.done)}/{len(STEPS)}')
+        self.process.setText(f"Маршрут   {sum(p.done)}/{len(STEPS)-len(p.job['skipped'])}")
         l,b,r,t=p.bounds
         self.measure.setText(('Габариты ≈ ' if p.estimated else 'Плата  ')+f'{r-l:g} × {t-b:g} мм')
         if p.origin is not None:self.measure.setText(self.measure.text()+f'   ·   XY №{p.origin+1}')
@@ -1049,16 +1051,16 @@ class Window(QMainWindow):
         d=Process(self)
         if d.exec_():
             self.change(notes=d.notes.toPlainText(),done=d.checks,
-                        job=dict(self.project.job,stages=d.stages))
+                        job=dict(self.project.job,stages=d.stages,skipped=sorted(d.skipped)))
             if d.action is not None:
                 if d.action==-1:self.export_dialog()
                 elif d.action==-2:self.set_mode('via')
                 elif d.action==-3:self.set_mode('inspect')
                 elif d.action==-4:self.set_mode('assembly')
-                elif d.action==5:
+                elif d.action in (-5,-6):
                     from fabrication import Fabrication
                     dialog=Fabrication(self)
-                    dialog.fields[0]['kind'].setCurrentIndex(1)
+                    dialog.fields[0]['kind'].setCurrentIndex(1 if d.action==-5 else 2)
                     dialog.refresh()
                     dialog.exec_()
                 else:self.fabrication(d.action)

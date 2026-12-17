@@ -315,6 +315,72 @@ class Production(unittest.TestCase):
         self.assertTrue(d.checks[0])
         self.assertEqual(d.log.toPlainText(),'')
 
+    def test_skip_optional_stages(self):
+        from unittest.mock import patch
+        d=Process(self.w)
+        for _ in range(3):d.complete()
+        self.assertEqual(d.title.text().split('  ')[0],'Паяльная маска')
+        d.log.setPlainText('Позже')
+        d.skip.click()
+        self.assertEqual(d.title.text(),'Сверление и пазы')
+        d.complete()
+        d.complete()
+        self.assertEqual(d.list.currentRow(),6)
+        d.skip.click()
+        self.assertEqual(d.list.currentRow(),7)
+        self.assertEqual(d.progress.maximum(),8)
+        self.assertEqual(d.progress.value(),5)
+        for _ in range(3):d.complete()
+        self.assertEqual(d.progress.value(),8)
+        with patch('main.Process',return_value=d),patch.object(d,'exec_',return_value=True):
+            self.w.process_dialog()
+        self.assertIn('8/8',self.w.process.text())
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'route.pcbwork'
+            self.p.save(path)
+            restored=Project(path)
+            self.assertEqual(restored.job['skipped'],['mask','silk'])
+        d=Process(self.w)
+        d.list.setCurrentRow(3)
+        self.assertEqual(d.log.toPlainText(),'Позже')
+        d.skip.click()
+        self.assertEqual(d.progress.maximum(),9)
+        self.assertFalse(d.checks[3])
+        self.assertEqual(d.skipped,{'silk'})
+
+    def test_migrate_route(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'old.pcbwork'
+            self.p.save(path)
+            state=self.p.state()
+            state['done']=[True]*5+[False]*4
+            state['job'].pop('skipped')
+            state['job']['stages']=[[str(i),'date'+str(i)] for i in range(9)]
+            restored=Project(path,draft=json.dumps(state))
+            self.assertEqual(restored.done[3:7],[False,True,True,False])
+            self.assertEqual(restored.job['stages'][3:7],[['5','date5'],['3','date3'],['4','date4'],['','']])
+            self.assertEqual(restored.job['stages'][-1],['8','date8'])
+            restored.save(path)
+            self.assertEqual(Project(path).done,restored.done)
+
+    def test_via_focus(self):
+        b=self.w.board
+        self.w.set_layers({'GTL','GKO'})
+        before=b.grab().toImage()
+        self.w.set_mode('via')
+        focused=b.grab().toImage()
+        self.assertLess(focused.pixelColor(b.rect().center()).lightness(),before.pixelColor(b.rect().center()).lightness())
+        for i,h in enumerate(self.p.holes):
+            point=b.matrix().map(QPointF(*h.center))
+            self.assertEqual(b.hit(point),i if h.kind=='via' else None)
+        pos=b.matrix().map(QPointF(*self.p.holes[0].center)).toPoint()
+        QTest.mouseClick(b,Qt.LeftButton,pos=pos)
+        self.assertIn(0,self.p.soldered)
+        self.assertNotEqual(focused,b.grab().toImage())
+        self.w.set_mode('')
+        self.assertEqual(before,b.grab().toImage())
+
     def test_grbl_drill(self):
         d=Export(self.w)
         d.mode.setCurrentIndex(3)

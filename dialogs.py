@@ -5,7 +5,7 @@ from PyQt5.QtCore import Qt, QUrl, QSignalBlocker
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (QDialog,QFormLayout,QHBoxLayout,QVBoxLayout,QLabel,QPushButton,QLineEdit,
     QComboBox,QMessageBox,QFileDialog,QCheckBox,QPlainTextEdit,QListWidget,QAbstractItemView,QWidget)
-from project import STEPS,atomic_write,route,registration,gcode,excellon
+from project import STEPS,OPTIONAL_STEPS,atomic_write,route,registration,gcode,excellon
 
 
 def button(text,action,style=''):
@@ -101,9 +101,10 @@ class Process(QDialog):
         ('Сверьте масштаб и зеркальность. Подготовьте реперы до переноса.', [('Печать',0),('Реперы',2)]),
         ('Совместите обе стороны на просвет. После переноса осмотрите разрывы и перемычки.', [('Реперы',2)]),
         ('Проверьте узкие зазоры, остатки меди и целостность тонких дорожек.', [('BoardView',-3)]),
+        ('Нанесите маску до основной сверловки. Выберите полярность. Проверьте открытие всех площадок и переходов под ручную пайку.', [('Маска • PDF',-5),('Лазер',1)]),
         ('Сверьте ноль и диаметры. Если фрезеруете пазы, исключите их из сверловки цепочкой.', [('Сверловка',-1),('Фрезеровка',3)]),
         ('Сравните центры отверстий с кольцами на обеих сторонах и проверьте посадку разъёмов.', [('BoardView',-3)]),
-        ('Выберите полярность. Проверьте открытие всех площадок и переходов под ручную пайку.', [('Маска • PDF',5),('Лазер',1)]),
+        ('Проверьте зазоры до площадок и расположение надписей на обеих сторонах.', [('Шелкография • PDF',-6),('Лазер',5)]),
         ('Запаяйте переходы с обеих сторон. Проверьте непрерывность каждого перехода.', [('Карта пайки',-2)]),
         ('Проверьте изоляцию питания от земли и прозвоните цепи по контактам.', [('BoardView',-3)]),
         ('Сверьте ориентацию компонентов и маркировку экземпляра.', [('Монтаж',-4),('BoardView',-3)])]
@@ -120,7 +121,7 @@ class Process(QDialog):
         v=QVBoxLayout(self)
         v.addWidget(label(p.name+'   /   Маршрутная карта','title'))
         self.progress=QProgressBar()
-        self.progress.setMaximum(len(STEPS))
+        self.skipped=set(p.job['skipped'])
         v.addWidget(self.progress)
         body=QHBoxLayout()
         v.addLayout(body,1)
@@ -148,7 +149,11 @@ class Process(QDialog):
         self.log.setPlaceholderText('Режимы, измерения, отклонения и исправления этого этапа…')
         detail.addWidget(self.log)
         self.toggle=button('',self.complete,'primary')
-        detail.addWidget(self.toggle)
+        actions=QHBoxLayout()
+        self.skip=button('Пропустить',self.skip_stage,'light')
+        actions.addWidget(self.skip)
+        actions.addWidget(self.toggle,1)
+        detail.addLayout(actions)
         self.notes=QPlainTextEdit()
         self.notes.setMaximumHeight(78)
         self.notes.setPlainText(p.notes)
@@ -157,7 +162,7 @@ class Process(QDialog):
         v.addWidget(button('Применить',self.accept,'light'))
         self.log.textChanged.connect(self.record)
         self.list.currentRowChanged.connect(self.show_stage)
-        self.list.setCurrentRow(next((i for i,c in enumerate(self.checks) if not c),0))
+        self.list.setCurrentRow(self.next_pending(-1))
 
     def record(self):
         self.stages[self.list.currentRow()][0]=self.log.toPlainText()
@@ -171,22 +176,44 @@ class Process(QDialog):
         i=self.list.currentRow()
         self.checks[i]=not self.checks[i]
         self.stages[i][1]=datetime.now().strftime('%d.%m.%Y %H:%M') if self.checks[i] else ''
-        target=next((k for k in list(range(i+1,len(STEPS)))+list(range(i)) if not self.checks[k]),i)
-        if self.checks[i] and target!=i:self.list.setCurrentRow(target)
+        self.advance(i,self.checks[i])
+
+    def next_pending(self,i):
+        for offset in range(1,len(STEPS)+1):
+            k=(i+offset)%len(STEPS)
+            if not self.checks[k] and OPTIONAL_STEPS.get(k) not in self.skipped:return k
+        return max(0,i)
+
+    def advance(self,i,move):
+        target=self.next_pending(i) if move else i
+        if target!=i:self.list.setCurrentRow(target)
         else:self.show_stage(i)
+
+    def skip_stage(self):
+        i=self.list.currentRow()
+        key=OPTIONAL_STEPS[i]
+        self.skipped.symmetric_difference_update([key])
+        self.advance(i,key in self.skipped)
 
     def show_stage(self,i):
         p=self.p
         for k,c in enumerate(self.checks):
-            self.list.item(k).setText(('✓   ' if c else f'{k+1:02}   ')+STEPS[k])
+            skip=OPTIONAL_STEPS.get(k) in self.skipped
+            self.list.item(k).setText(('✓   ' if c else '—   ' if skip else f'{k+1:02}   ')+STEPS[k]+(' · пропуск' if skip else ''))
+        self.progress.setMaximum(len(STEPS)-len(self.skipped))
         self.progress.setValue(sum(self.checks))
         self.progress.setFormat('Выполнено %v из %m   •   %p%')
-        self.title.setText(STEPS[i])
+        skipped=OPTIONAL_STEPS.get(i) in self.skipped
+        self.skip.setVisible(i in OPTIONAL_STEPS and not self.checks[i])
+        self.skip.setText('Вернуть в маршрут' if skipped else 'Пропустить этап')
+        self.toggle.setVisible(not skipped)
+        self.title.setText(STEPS[i]+('  ·  по желанию' if i in OPTIONAL_STEPS else ''))
         facts=['Заготовка %g × %g × 1,6 мм'%p.stock, f"Реперов  {len(p.job['refs'])}",
                f"Слоёв меди  {sum(k in p.layers for k in ('GTL','GBL'))}",
+               f"Окон Via для проверки  {sum(h.kind=='via' for h in p.holes)}",
                f'Сверлений  {sum(map(len,p.groups().values()))}    /    Диаметров  {len(p.groups())}',
                'Ноль XY   %.3f, %.3f'%p.zero,
-               f"Окон Via для проверки  {sum(h.kind=='via' for h in p.holes)}",
+               f"Надписей   {len(p.job['marks'])}   •   Слоёв шелкографии   {sum(k in p.layers for k in ('GTO','GBO'))}",
                f"Переходы   {len(p.soldered)} / {sum(h.kind=='via' for h in p.holes)}",
                'BoardView доступен' if p.connectivity else 'Нет данных о цепях',
                f"Установлено   {len(p.job['mounted'])}   •   "+(f"№ {p.run:04}" if p.run else "Черновик")]

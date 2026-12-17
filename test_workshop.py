@@ -118,7 +118,7 @@ class TestWindow(unittest.TestCase):
         self.assertTrue(all(w.project.holes[k].diameter==.55 for k in w.board.selected))
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'demo.pcbwork'
-            w.change(notes='Тест',done=[True]+[False]*8)
+            w.change(notes='Тест',done=[True]+w.project.done[1:])
             self.assertTrue(w.write(path))
             p=Project(path)
             self.assertEqual(p.notes,'Тест')
@@ -166,7 +166,7 @@ class TestWindow(unittest.TestCase):
         self.assertTrue(d.savebtn.isEnabled())
         self.assertIn(b'X5.00000Y6.00000',d.data)
         self.assertTrue(Files(self.w).view.isEnabled())
-        self.assertEqual(len(Process(self.w).checks),9)
+        self.assertEqual(len(Process(self.w).checks),10)
 
     def test_home_and_last(self):
         w=self.w

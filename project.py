@@ -10,8 +10,12 @@ import zipfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-STEPS = ['Печать фотошаблонов', 'Перенос тонера', 'Травление', 'Сверление и пазы',
-         'Контроль совмещения', 'УФ-маска', 'Лужение и перемычки', 'Прозвонка', 'Монтаж']
+STEPS = ['Печать фотошаблонов', 'Перенос тонера', 'Травление', 'Паяльная маска',
+         'Сверление и пазы', 'Контроль совмещения', 'Шелкография',
+         'Лужение и перемычки', 'Прозвонка', 'Монтаж']
+OPTIONAL_STEPS = {3:'mask',6:'silk'}
+# Old projects stored parallel lists of completion flags and journal entries.
+LEGACY_ORDER = (0,1,2,5,3,4,None,6,7,8)
 KINDS = {'via': 'Переходы', 'round': 'Отверстия', 'npth': 'Без металлизации', 'slot': 'Пазы'}
 MAX_BYTES = 64_000_000
 
@@ -307,7 +311,7 @@ class Project:
         self.origin=None
         self.soldered=frozenset()
         self.job=dict(mounted=[],bom_override={},serial=0,marks=[],refs=[],mask='#11624c',silk='#f4f6e8',
-                      stages=[['',''] for _ in STEPS],drill=.8,clearance=.4)
+                      skipped=[],stages=[['',''] for _ in STEPS],drill=.8,clearance=.4)
         self.inner=any(re.search(r'\.(G[0-9]+|GL[0-9]+|GP[0-9]+)$',k.upper()) for k in ger)
         if state:
             self.job.update(state.get('job',{}))
@@ -317,6 +321,12 @@ class Project:
             self.soldered=frozenset(state.get('soldered',[]))
             self.overlap=state['overlap']
             self.done=state['done']
+            if len(self.done)==9:
+                logs=state.get('job',{}).get('stages',[['',''] for _ in self.done])
+                if len(logs)!=9:raise ValueError('Повреждён журнал производства')
+                if any(self.done[6:]):self.job['skipped']=['silk']
+                self.done=[False if i is None else self.done[i] for i in LEGACY_ORDER]
+                self.job['stages']=[['',''] if i is None else logs[i] for i in LEGACY_ORDER]
             self.notes=state['notes']
             if not all(type(v)==bool for v in self.done) or len(state['changes'])!=len(self.holes) or len(self.done)!=len(STEPS) or not isinstance(self.notes,str):
                 raise ValueError('Повреждены данные проекта')
@@ -357,6 +367,11 @@ class Project:
 
     def validate(self):
         j=self.job
+        skipped=j['skipped']
+        if (not isinstance(skipped,list) or any(k not in OPTIONAL_STEPS.values() for k in skipped)
+                or len(set(skipped))!=len(skipped) or len(self.done)!=len(STEPS)
+                or any(self.done[i] and k in skipped for i,k in OPTIONAL_STEPS.items())):
+            raise ValueError('Повреждена маршрутная карта')
         if (not isinstance(j['mounted'],list) or not all(isinstance(s,str) for s in j['mounted'])
                 or not isinstance(j['bom_override'],dict)
                 or not all(isinstance(r,dict) for r in j['bom_override'].values())):
